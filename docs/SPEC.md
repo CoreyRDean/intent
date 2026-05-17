@@ -219,6 +219,13 @@ Tool calls outside this catalog are rejected and fed back to the model as an err
 
 If the model exceeds `max_tool_steps`, intent forces a `refuse` with reason `"exceeded tool-call budget"` and does not execute anything.
 
+For explicit file-edit requests, the multi-step loop must ground the edit in
+the target file's real contents before it emits a mutating command or script.
+If the user asks to edit, update, rewrite, replace, append to, or remove from
+a specific file path, the model must `read_file` that file first (resolving
+`~` or env-dependent paths as needed). Emitting a shell snippet that does not
+touch the named file is a contract bug, not an acceptable approximation.
+
 ### 2.5 System prompt structure
 
 The system prompt is assembled by intent at runtime and includes:

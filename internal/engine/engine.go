@@ -115,6 +115,7 @@ func (e *Engine) Run(ctx context.Context, prompt string, opts Options) (*Result,
 		{Role: "system", Content: sysPrompt},
 		{Role: "user", Content: prompt},
 	}
+	toolCalls := make([]toolCallRecord, 0, opts.MaxToolSteps)
 
 	if opts.OnPhase != nil {
 		opts.OnPhase("Understanding...")
@@ -136,6 +137,22 @@ func (e *Engine) Run(ctx context.Context, prompt string, opts Options) (*Result,
 		}
 
 		if resp.Approach != model.ApproachToolCall {
+			if missingTargets, needsRepair := needsFileGrounding(prompt, resp, toolCalls, pack.Cwd); needsRepair {
+				if step == opts.MaxToolSteps {
+					res.Response = buildFileGroundingRefusal(missingTargets)
+					res.ToolStepsUsed = step
+					return res, nil
+				}
+				msgs = append(msgs, model.Message{
+					Role:    "assistant",
+					Content: jsonMust(resp),
+				})
+				msgs = append(msgs, model.Message{
+					Role:    "system",
+					Content: buildFileGroundingRepairMessage(missingTargets),
+				})
+				continue
+			}
 			gr := safety.Apply(resp)
 			res.Response = resp
 			res.GuardResult = gr
@@ -171,6 +188,10 @@ func (e *Engine) Run(ctx context.Context, prompt string, opts Options) (*Result,
 		vl.Section(fmt.Sprintf("tool call (step %d)", step+1))
 		vl.KV("name", resp.ToolCall.Name)
 		vl.RawBytes("arguments", resp.ToolCall.Arguments)
+		toolCalls = append(toolCalls, toolCallRecord{
+			Name:      resp.ToolCall.Name,
+			Arguments: resp.ToolCall.Arguments,
+		})
 		out, err := tools.Run(ctx, opts.ToolHost, resp.ToolCall.Name, resp.ToolCall.Arguments)
 		if err != nil {
 			out = tools.Result{"error": err.Error()}
