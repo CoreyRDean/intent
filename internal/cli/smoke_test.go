@@ -306,6 +306,41 @@ func TestConfigRoundTrip(t *testing.T) {
 	}
 }
 
+func TestConfigRoundTripSectionedKnownKey(t *testing.T) {
+	stateDir := t.TempDir()
+	cacheDir := t.TempDir()
+	baseEnv := []string{
+		"HOME=" + os.Getenv("HOME"),
+		"PATH=" + os.Getenv("PATH"),
+		"INTENT_STATE_DIR=" + stateDir,
+		"INTENT_CACHE_DIR=" + cacheDir,
+	}
+
+	cmd1 := exec.Command(testBinary, "config", "set", "daemon.enabled", "false")
+	cmd1.Env = baseEnv
+	if out, err := cmd1.CombinedOutput(); err != nil {
+		t.Fatalf("config set daemon.enabled: %v\n%s", err, out)
+	}
+
+	cmd2 := exec.Command(testBinary, "config", "get", "daemon.enabled")
+	cmd2.Env = baseEnv
+	out, err := cmd2.Output()
+	if err != nil {
+		t.Fatalf("config get daemon.enabled: %v", err)
+	}
+	if got := strings.TrimSpace(string(out)); got != "false" {
+		t.Fatalf("config get daemon.enabled: got %q, want %q", got, "false")
+	}
+
+	cfgBody, err := os.ReadFile(filepath.Join(stateDir, "intent", "config.toml"))
+	if err != nil {
+		t.Fatalf("read config file: %v", err)
+	}
+	if !strings.Contains(string(cfgBody), "daemon.enabled = false") {
+		t.Fatalf("config file missing spec-style daemon.enabled key:\n%s", string(cfgBody))
+	}
+}
+
 func TestConfigSetRejectsRemoteDaemonHost(t *testing.T) {
 	stateDir := t.TempDir()
 	cacheDir := t.TempDir()
