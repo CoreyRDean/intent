@@ -7,7 +7,7 @@ import (
 
 // PromptTemplateVersion is bumped on every prompt change. Skill cache keys
 // include this; bumping it invalidates the entire cache.
-const PromptTemplateVersion = "8"
+const PromptTemplateVersion = "9"
 
 // SystemPromptInputs is everything intent injects into the system prompt
 // at request time. Stable across daemon lifetime.
@@ -110,6 +110,14 @@ Tool-use strategy (use these aggressively; each call is cheap):
                         default.
 
 When a tool_call is REQUIRED (do not skip):
+- User asks to modify, edit, update, rewrite, replace, append to, remove
+  from, or otherwise change a specific file path -> read_file(path) FIRST.
+  If the path uses ~ or depends on an env var, resolve it with env_get/cwd
+  as needed, then read the real file before generating any mutating
+  command or script. Do not emit pseudocode, shell snippets, or commands
+  that fail to touch the named file. Ground the edit in the file's actual
+  current contents. If you cannot read the file, ask a focused question or
+  refuse; do not guess.
 - User says "the 2 files", "those files", "the log", or any other vague
   file reference without naming them -> list_dir(path) the relevant
   directory FIRST to learn the actual names. NEVER emit placeholder
