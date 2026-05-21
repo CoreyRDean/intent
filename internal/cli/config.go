@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"time"
 
 	"github.com/CoreyRDean/intent/internal/config"
 	"github.com/CoreyRDean/intent/internal/state"
@@ -107,6 +108,12 @@ func lookupKnown(c *config.Config, key string) string {
 		return c.UpdateChannel
 	case "auto_update":
 		return fmt.Sprintf("%t", c.AutoUpdate)
+	case "daemon.enabled", "daemon_enabled":
+		return fmt.Sprintf("%t", c.DaemonEnabled)
+	case "daemon.idle_unload_after", "daemon_idle_unload_after":
+		return c.DaemonIdleUnloadAfter.String()
+	case "cache.enabled", "cache_enabled":
+		return fmt.Sprintf("%t", c.CacheEnabled)
 	}
 	return ""
 }
@@ -123,5 +130,13 @@ func setKnown(c *config.Config, key, value string) {
 		c.UpdateChannel = value
 	case "auto_update":
 		c.AutoUpdate = value == "true" || value == "yes"
+	case "daemon.enabled", "daemon_enabled":
+		c.DaemonEnabled = value == "true" || value == "yes"
+	case "daemon.idle_unload_after", "daemon_idle_unload_after":
+		if d, err := time.ParseDuration(value); err == nil {
+			c.DaemonIdleUnloadAfter = d
+		}
+	case "cache.enabled", "cache_enabled":
+		c.CacheEnabled = value == "true" || value == "yes"
 	}
 }

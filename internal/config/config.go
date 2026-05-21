@@ -124,13 +124,13 @@ func read(path string) (*Config, error) {
 			c.UpdateChannel = v
 		case "auto_update":
 			c.AutoUpdate = parseBool(v)
-		case "daemon_enabled":
+		case "daemon_enabled", "daemon.enabled":
 			c.DaemonEnabled = parseBool(v)
-		case "daemon_idle_unload_after":
+		case "daemon_idle_unload_after", "daemon.idle_unload_after":
 			if d, err := time.ParseDuration(v); err == nil {
 				c.DaemonIdleUnloadAfter = d
 			}
-		case "cache_enabled":
+		case "cache_enabled", "cache.enabled":
 			c.CacheEnabled = parseBool(v)
 		}
 	}
@@ -165,15 +165,17 @@ func Write(path string, c *Config) error {
 	fmt.Fprintf(w, "timeout = %q\n", c.Timeout.String())
 	fmt.Fprintf(w, "update_channel = %q\n", c.UpdateChannel)
 	fmt.Fprintf(w, "auto_update = %t\n", c.AutoUpdate)
-	fmt.Fprintf(w, "daemon_enabled = %t\n", c.DaemonEnabled)
-	fmt.Fprintf(w, "daemon_idle_unload_after = %q\n", c.DaemonIdleUnloadAfter.String())
-	fmt.Fprintf(w, "cache_enabled = %t\n", c.CacheEnabled)
+	fmt.Fprintf(w, "daemon.enabled = %t\n", c.DaemonEnabled)
+	fmt.Fprintf(w, "daemon.idle_unload_after = %q\n", c.DaemonIdleUnloadAfter.String())
+	fmt.Fprintf(w, "cache.enabled = %t\n", c.CacheEnabled)
 	// Persist unknown raw keys that are not covered by the known struct fields.
 	knownFields := map[string]bool{
 		"backend": true, "model": true, "auto_run": true, "sandbox": true,
 		"max_tool_steps": true, "timeout": true, "update_channel": true,
-		"auto_update": true, "daemon_enabled": true,
-		"daemon_idle_unload_after": true, "cache_enabled": true,
+		"auto_update":    true,
+		"daemon_enabled": true, "daemon.enabled": true,
+		"daemon_idle_unload_after": true, "daemon.idle_unload_after": true,
+		"cache_enabled": true, "cache.enabled": true,
 	}
 	for k, v := range c.Raw {
 		if !knownFields[k] {
