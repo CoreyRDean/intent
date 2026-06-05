@@ -11,7 +11,7 @@
 #   PREFIX           install root (default /usr/local; needs sudo if not writable)
 #   INTENT_TMPDIR    where to stage downloads (default $TMPDIR or /tmp)
 #
-# This script does not auto-install the daemon, the model runtime, or the
+# This script does not auto-install the model runtime (llama-cli) or the
 # model. Run `i init` after install.
 
 set -Eeuo pipefail
@@ -136,8 +136,8 @@ echo
 
 # Auto-run `intent init` if we have a real TTY on stdin/stderr. Without
 # this, users who curl|bash and ignore the next-steps text get a binary
-# they can't actually use until they read the docs. With it, the model
-# downloads and the daemon starts as part of the install flow.
+# they can't actually use until they read the docs. With it, the runtime
+# installs and the model downloads as part of the install flow.
 #
 # We skip it under `bash -c` / `curl | bash` (no TTY) so non-interactive
 # CI jobs aren't surprised by a 4 GB download.

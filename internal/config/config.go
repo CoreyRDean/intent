@@ -35,7 +35,11 @@ type Config struct {
 // Defaults returns the project's chosen defaults.
 func Defaults() *Config {
 	return &Config{
-		Backend: "llamafile-local",
+		// Local inference runs llama.cpp's `llama-cli` one-shot. The
+		// legacy "llamafile-local" name is still accepted as an alias by
+		// the backend resolver, so configs written before the switch keep
+		// working without migration.
+		Backend: "llama-cli",
 		// Catalog short-id. See internal/models.DefaultID. Defaults to
 		// the 3B model as the balanced "just works" option: strong
 		// enough that `i report` doesn't routinely hit the fallback

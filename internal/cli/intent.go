@@ -213,10 +213,10 @@ func cmdIntent(ctx context.Context, args []string) int {
 		return 3
 	}
 
-	// Self-heal: if the backend is local-llamafile and the daemon
-	// isn't reachable, offer to download the model and start it.
-	// This collapses what used to be three commands the user had to
-	// guess (`i model pull`, `i daemon install`, retry) into one
+	// Self-heal: if the backend is the local llama-cli runtime and it
+	// (or the selected model) isn't installed yet, offer to install the
+	// runtime via the system package manager and download the model.
+	// This collapses what used to be several setup commands into one
 	// prompt or, if `--yes` is set, zero. See ensure.go.
 	backendForCheck := cfg.Backend
 	if fl.backend != "" {

@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"text/tabwriter"
-	"time"
 
 	"github.com/CoreyRDean/intent/internal/config"
 	"github.com/CoreyRDean/intent/internal/models"
@@ -268,8 +267,9 @@ func inferQuantFromFilename(filename string) string {
 
 // modelUse switches the current model. Resolves the reference, persists
 // it as a custom entry if it's an HF repo we haven't seen, downloads
-// the model if it's not installed, and finally updates cfg.Model +
-// restarts the daemon so subsequent `i` calls use the new model.
+// the model if it's not installed, and updates cfg.Model. The next `i`
+// call picks up the new model automatically — llama-cli loads it fresh
+// each invocation, so there is no daemon to restart.
 func modelUse(ctx context.Context, dirs state.Dirs, cfg *config.Config, args []string) int {
 	if len(args) == 0 {
 		errf("usage: i model use <id>")
@@ -308,7 +308,7 @@ func modelUse(ctx context.Context, dirs state.Dirs, cfg *config.Config, args []s
 	}
 
 	if !models.ValidGGUFQuant(m.Quant) && m.Quant != "" {
-		fmt.Fprintf(os.Stderr, "warning: quant %q is unusual; llamafile may or may not load it.\n", m.Quant)
+		fmt.Fprintf(os.Stderr, "warning: quant %q is unusual; llama.cpp may or may not load it.\n", m.Quant)
 	}
 
 	// Download if missing.
@@ -337,20 +337,6 @@ func modelUse(ctx context.Context, dirs state.Dirs, cfg *config.Config, args []s
 		return 3
 	}
 	fmt.Printf("current model: %s\n", m.ID)
-
-	// Nudge the daemon to pick up the new model. If it's running,
-	// restart it; if not, leave it alone (user will start it on next
-	// `i` call via ensureBackendReady).
-	if pingDaemon(dirs) {
-		fmt.Fprintln(os.Stderr, "restarting daemon with new model...")
-		_ = daemonStop(dirs)
-		time.Sleep(500 * time.Millisecond)
-		if err := startDaemonAndWait(dirs); err != nil {
-			errf("daemon restart: %v (run `i daemon start` manually)", err)
-			return 3
-		}
-		fmt.Fprintln(os.Stderr, "daemon: ready.")
-	}
 	return 0
 }
 
@@ -383,11 +369,11 @@ func modelPull(ctx context.Context, dirs state.Dirs, cfg *config.Config, args []
 	}
 
 	rt := intentruntime.New(dirs.Cache)
-	if !rt.HaveLlamafile() {
-		fmt.Fprintln(os.Stderr, "downloading runtime...")
-		if err := rt.EnsureLlamafile(ctx, progressCB("llamafile")); err != nil {
+	if !rt.HaveLlamaCLI() {
+		fmt.Fprintln(os.Stderr, "installing llama-cli via your package manager...")
+		if err := rt.EnsureLlamaCLI(ctx, func(s string) { fmt.Fprintln(os.Stderr, "  "+s) }); err != nil {
 			fmt.Fprintln(os.Stderr)
-			errf("llamafile: %v", err)
+			errf("llama-cli: %v", err)
 			return 3
 		}
 		fmt.Fprintln(os.Stderr)

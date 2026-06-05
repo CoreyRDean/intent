@@ -3,16 +3,15 @@ package cli
 import (
 	"context"
 	"fmt"
-	"net"
-	"net/url"
 	"os"
-	"strings"
-	"time"
 
 	"github.com/CoreyRDean/intent/internal/config"
 	"github.com/CoreyRDean/intent/internal/model"
+	"github.com/CoreyRDean/intent/internal/model/llamacli"
 	"github.com/CoreyRDean/intent/internal/model/llamafile"
 	"github.com/CoreyRDean/intent/internal/model/mock"
+	intentruntime "github.com/CoreyRDean/intent/internal/runtime"
+	"github.com/CoreyRDean/intent/internal/state"
 	"github.com/CoreyRDean/intent/internal/verbose"
 )
 
@@ -21,10 +20,11 @@ import (
 // unavailable and we silently fell back to the mock — callers use this to
 // surface a per-invocation warning so users aren't left confused.
 //
-// In v1 we wire: mock, llamafile-local, llamafile-network, ollama (as a
-// llamafile-shaped HTTP), openai (as a llamafile-shaped HTTP). The grammar
-// constraint is the same across all of them; the only differences are the
-// endpoint and the auth header.
+// Backends: mock; llama-cli (local one-shot llama.cpp subprocess, also
+// reachable under the legacy alias "llamafile-local"); llamafile-network,
+// ollama, and openai (all OpenAI-compatible HTTP). The JSON-schema grammar
+// constraint is the same across all of them; they differ only in transport
+// (local subprocess vs. HTTP endpoint + auth header).
 func buildBackend(name string, cfg *config.Config, modelOverride string) (model.Backend, bool, error) {
 	if v := os.Getenv("INTENT_FORCE_BACKEND"); v != "" {
 		name = v
@@ -32,25 +32,31 @@ func buildBackend(name string, cfg *config.Config, modelOverride string) (model.
 	switch name {
 	case "mock":
 		return mock.New(), false, nil
-	case "llamafile-local":
-		// We expect the daemon (`intentd`) to have started llamafile on
-		// the loopback host:port from config. If nothing's listening, we
-		// fall back to the mock backend so `i hello` doesn't hard-fail
-		// for a brand-new install — instead the mock returns an honest
-		// "the local model isn't installed yet" response.
-		host, port, err := resolveLocalDaemonEndpoint(cfg)
+	case "llama-cli", "llamafile-local":
+		// Local inference runs llama.cpp's `llama-cli` one-shot. If the
+		// binary or the selected model isn't installed yet, fall back to
+		// the mock backend so `i hello` doesn't hard-fail for a brand-new
+		// install — the mock returns an honest "not installed yet"
+		// response, and ensureBackendReady / `i doctor` guide the fix.
+		// ("llamafile-local" is kept as a back-compat alias for configs
+		// written before the switch to llama-cli.)
+		dirs, err := state.Resolve()
 		if err != nil {
 			return nil, false, err
 		}
-		endpoint := fmt.Sprintf("http://%s:%s", host, port)
-		if !endpointReachable(endpoint) {
+		rt := intentruntime.New(dirs.Cache)
+		modelPath := rt.ModelPath(selectedModelFile(dirs.State, cfg))
+		if !rt.HaveLlamaCLI() || !fileExists(modelPath) {
 			return mock.New(), true, nil
 		}
-		b := llamafile.New(endpoint)
+		b := llamacli.New(rt.LlamaCLIPath(), modelPath)
 		if modelOverride != "" {
 			b.ModelTag = modelOverride
 		} else {
 			b.ModelTag = cfg.Model
+		}
+		if m := loadCatalog(dirs.State).Get(cfg.Model); m != nil && m.ContextTokens > 0 {
+			b.ContextSize = m.ContextTokens
 		}
 		return b, false, nil
 	case "llamafile-network":
@@ -119,6 +125,11 @@ func buildBackendCtx(ctx context.Context, name string, cfg *config.Config, model
 			l.KV("endpoint", b.Endpoint)
 			l.KV("model_tag", b.ModelTag)
 		}
+		if b, ok := be.(*llamacli.Backend); ok {
+			l.KV("binary", b.BinaryPath)
+			l.KV("model_path", b.ModelPath)
+			l.KV("model_tag", b.ModelTag)
+		}
 		be = verbose.Backend(l, be)
 	}
 	return be, fb, nil
@@ -131,7 +142,21 @@ func printMockFallbackBanner(isFallback bool) {
 	if !isFallback {
 		return
 	}
-	fmt.Fprintln(os.Stderr, "[MOCK] real backend unavailable — responses are simulated. Run 'i doctor', 'i model list', or 'i daemon start' to fix.")
+	fmt.Fprintln(os.Stderr, "[MOCK] real backend unavailable — responses are simulated. Run 'i doctor' or 'i model pull' to fix.")
+}
+
+// isLocalBackend reports whether a backend name uses the local llama-cli
+// runtime (and therefore wants the runtime/model self-healing in
+// ensureBackendReady). The empty string means "use the configured
+// default", which is llama-cli. "llamafile-local" is the back-compat
+// alias for configs predating the switch.
+func isLocalBackend(name string) bool {
+	switch name {
+	case "", "llama-cli", "llamafile-local":
+		return true
+	default:
+		return false
+	}
 }
 
 // isMockBackend reports whether b is the mock backend (by name).
@@ -140,28 +165,8 @@ func isMockBackend(b model.Backend) bool {
 	return b.Name() == "mock"
 }
 
-// endpointReachable does a short-timeout TCP check on the host:port of a URL.
-func endpointReachable(rawURL string) bool {
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return false
-	}
-	host := u.Host
-	if host == "" {
-		return false
-	}
-	if !strings.Contains(host, ":") {
-		switch u.Scheme {
-		case "https":
-			host += ":443"
-		default:
-			host += ":80"
-		}
-	}
-	c, err := net.DialTimeout("tcp", host, 200*time.Millisecond)
-	if err != nil {
-		return false
-	}
-	_ = c.Close()
-	return true
+// fileExists reports whether path exists and is a regular file.
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
 }

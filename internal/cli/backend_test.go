@@ -40,39 +40,26 @@ func TestBuildBackend_MockIsNotFallback(t *testing.T) {
 	}
 }
 
-func TestBuildBackend_LlamafileLocalFallsBackWhenUnreachable(t *testing.T) {
+// When llama-cli or the model isn't installed, the local backend falls
+// back to mock so a fresh install doesn't hard-fail. We point the cache
+// at an empty temp dir so the model file is guaranteed absent.
+func TestBuildBackend_LlamaCLILocalFallsBackWhenNotInstalled(t *testing.T) {
 	clearBackendEnv(t)
-	// Point the daemon at a port that is definitely not listening.
-	cfg := minimalConfig()
-	cfg.Raw["daemon.host"] = "127.0.0.1"
-	cfg.Raw["daemon.port"] = "1" // port 1 is reserved; nothing listens there
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("INTENT_STATE_DIR", t.TempDir())
+	t.Setenv("INTENT_CACHE_DIR", t.TempDir())
 
-	be, isFallback, err := buildBackend("llamafile-local", cfg, "")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !isFallback {
-		t.Error("unavailable llamafile-local should set isFallback=true")
-	}
-	if be.Name() != "mock" {
-		t.Errorf("expected fallback name %q, got %q", "mock", be.Name())
-	}
-}
-
-func TestBuildBackend_LlamafileLocalRejectsNonLoopbackHost(t *testing.T) {
-	clearBackendEnv(t)
-	cfg := minimalConfig()
-	cfg.Raw["daemon.host"] = "0.0.0.0"
-
-	_, isFallback, err := buildBackend("llamafile-local", cfg, "")
-	if err == nil {
-		t.Fatal("expected error for non-loopback daemon host, got nil")
-	}
-	if isFallback {
-		t.Fatal("invalid daemon host should not silently fall back to mock")
-	}
-	if !strings.Contains(err.Error(), "loopback only") {
-		t.Fatalf("error = %q, want loopback hint", err)
+	for _, name := range []string{"llama-cli", "llamafile-local"} {
+		be, isFallback, err := buildBackend(name, minimalConfig(), "")
+		if err != nil {
+			t.Fatalf("%s: unexpected error: %v", name, err)
+		}
+		if !isFallback {
+			t.Errorf("%s: uninstalled local backend should set isFallback=true", name)
+		}
+		if be.Name() != "mock" {
+			t.Errorf("%s: expected fallback name %q, got %q", name, "mock", be.Name())
+		}
 	}
 }
 
@@ -155,7 +142,7 @@ func TestPrintMockFallbackBanner_MentionsNextSteps(t *testing.T) {
 	io.Copy(&buf, r)
 	out := buf.String()
 
-	for _, hint := range []string{"i doctor", "i daemon start"} {
+	for _, hint := range []string{"i doctor", "i model pull"} {
 		if !strings.Contains(out, hint) {
 			t.Errorf("banner should mention %q; got: %q", hint, out)
 		}
