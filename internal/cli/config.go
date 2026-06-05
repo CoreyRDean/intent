@@ -86,14 +86,14 @@ func cmdConfig(_ context.Context, args []string) int {
 	}
 }
 
+// validateConfigValue is a hook for per-key validation on `i config set`.
+// Local inference no longer binds a network socket (llama-cli runs as a
+// subprocess), so there are currently no keys that need rejecting; the
+// function stays as the extension point.
 func validateConfigValue(key, value string) error {
-	switch key {
-	case "daemon.host":
-		_, err := normalizeLocalDaemonHost(value)
-		return err
-	default:
-		return nil
-	}
+	_ = key
+	_ = value
+	return nil
 }
 
 func lookupKnown(c *config.Config, key string) string {

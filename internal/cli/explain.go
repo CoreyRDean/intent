@@ -37,6 +37,7 @@ func cmdExplain(ctx context.Context, args []string) int {
 		errf("explain: %v", err)
 		return 3
 	}
+	defer closeBackend(be)
 	printMockFallbackBanner(isFallback)
 
 	vl := verbose.FromContext(ctx)

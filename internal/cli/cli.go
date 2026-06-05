@@ -23,7 +23,6 @@ var knownSubcommands = map[string]commandHandler{
 	"doctor":     cmdDoctor,
 	"config":     cmdConfig,
 	"model":      cmdModel,
-	"daemon":     cmdDaemon,
 	"history":    cmdHistory,
 	"pin":        cmdPin,
 	"run":        cmdRun,
@@ -163,12 +162,11 @@ Tip:
   double quotes for reliable shell parsing across environments.
 
 Subcommands:
-  init        First-run setup (model, daemon, completions).
+  init        First-run setup (model, runtime, completions).
   shell-init  Print shell snippet to source for natural-language quoting.
-  doctor      Diagnose installation, model, daemon, sandbox.
+  doctor      Diagnose installation, runtime, model, sandbox.
   config      Get/set/edit configuration.
   model       Manage local models.
-  daemon      Start/stop/status the background daemon.
   history     Inspect or clear the audit log.
   pin         Promote the last accepted command to a named skill.
   run         Run a pinned skill by name.
@@ -202,7 +200,7 @@ Top-level:
   --help, -h       This help.
   -v, --verbose    Log model I/O, tool calls, and gh round-trips to stderr.
                    (also enabled by INTENT_VERBOSE=1)
-  --uninstall      Remove binary, daemon, and (with consent) state.
+  --uninstall      Remove binary and (with consent) state.
   --update         Equivalent to "update".
 
 Read INTENT.md and docs/SPEC.md before contributing.

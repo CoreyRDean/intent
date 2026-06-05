@@ -7,21 +7,10 @@ import (
 	"runtime"
 
 	"github.com/CoreyRDean/intent/internal/config"
-	"github.com/CoreyRDean/intent/internal/daemon"
 	intentruntime "github.com/CoreyRDean/intent/internal/runtime"
 	"github.com/CoreyRDean/intent/internal/state"
 	"github.com/CoreyRDean/intent/internal/version"
 )
-
-type daemonStatusCaller interface {
-	Call(req daemon.Request) (*daemon.Response, error)
-}
-
-var newDaemonStatusClient = func(socket string) daemonStatusCaller {
-	return daemon.NewClient(socket)
-}
-
-var daemonServiceInstalled = daemon.IsInstalled
 
 func cmdDoctor(_ context.Context, _ []string) int {
 	ok := true
@@ -54,15 +43,17 @@ func cmdDoctor(_ context.Context, _ []string) int {
 		}
 
 		rt := intentruntime.New(dirs.Cache)
-		check("llamafile runtime",
-			fmt.Sprintf("expected at %s", rt.LlamafilePath()),
-			rt.HaveLlamafile())
+		runtimeStatus := "missing — run `i model pull` to install via your package manager"
+		switch {
+		case rt.HaveLlamaServer():
+			runtimeStatus = "found at " + rt.LlamaServerPath()
+		case rt.HaveLlamaCLI():
+			runtimeStatus = "llama-server missing; using one-shot fallback at " + rt.LlamaCLIPath()
+		}
+		check("llama.cpp runtime", runtimeStatus, rt.HaveLlamaRuntime())
 
 		modelFile, modelStatus := resolveModelCheck(cfg)
 		check("model", fmt.Sprintf("%s — %s", modelStatus, rt.ModelPath(modelFile)), rt.HaveModel(modelFile))
-
-		daemonStatus, daemonOK := doctorDaemonStatus(dirs)
-		check("daemon", daemonStatus, daemonOK)
 	}
 
 	// Sandbox tooling.
@@ -106,27 +97,4 @@ func okStr(err error) string {
 		return "found"
 	}
 	return "missing"
-}
-
-func doctorDaemonStatus(dirs state.Dirs) (string, bool) {
-	installed := daemonServiceInstalled(daemonLabel)
-	resp, err := newDaemonStatusClient(dirs.SocketPath()).Call(daemon.Request{Op: daemon.OpStatus})
-	if err != nil {
-		if installed {
-			return "installed but not responding", false
-		}
-		return "not running (optional)", true
-	}
-	if !resp.OK {
-		return "unhealthy: " + resp.Error, false
-	}
-
-	serviceState := "no"
-	if installed {
-		serviceState = "yes"
-	}
-	if endpoint, _ := resp.Data["llamafile_endpoint"].(string); endpoint != "" {
-		return fmt.Sprintf("running (service installed: %s, endpoint: %s)", serviceState, endpoint), true
-	}
-	return fmt.Sprintf("running (service installed: %s)", serviceState), true
 }

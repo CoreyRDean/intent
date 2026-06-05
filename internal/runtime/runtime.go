@@ -1,7 +1,8 @@
-// Package runtime manages the local llamafile binary and model files.
-// In v1 it can: report whether a runtime/model is present, and download
-// either on demand with progress callbacks. Actually starting llamafile as a
-// subprocess is wired into Phase 4 (daemon).
+// Package runtime manages the local inference runtime (llama.cpp's
+// `llama-cli`, installed via the system package manager — see
+// llamacli.go) and the GGUF model files it loads. It can report whether
+// the runtime/model is present and download models on demand with
+// progress callbacks.
 package runtime
 
 import (
@@ -15,9 +16,6 @@ import (
 
 	"github.com/CoreyRDean/intent/internal/models"
 )
-
-// LlamafileVersion is the runtime version we ship against.
-const LlamafileVersion = "0.10.0"
 
 // ModelInfo is the minimal shape the runtime package needs to
 // download a model. It's a projection of models.Model kept here for
@@ -80,23 +78,9 @@ type Manager struct {
 
 func New(cacheDir string) *Manager { return &Manager{CacheDir: cacheDir} }
 
-// LlamafilePath returns the expected path of the llamafile binary.
-func (m *Manager) LlamafilePath() string {
-	return filepath.Join(m.CacheDir, "runtime", "llamafile-"+LlamafileVersion)
-}
-
 // ModelPath returns the expected path of the named model file.
 func (m *Manager) ModelPath(file string) string {
 	return filepath.Join(m.CacheDir, "models", file)
-}
-
-// HaveLlamafile reports whether the runtime exists and is executable.
-func (m *Manager) HaveLlamafile() bool {
-	info, err := os.Stat(m.LlamafilePath())
-	if err != nil {
-		return false
-	}
-	return info.Mode()&0o111 != 0
 }
 
 // HaveModel reports whether the named model file exists.
@@ -107,22 +91,6 @@ func (m *Manager) HaveModel(file string) bool {
 
 // Progress is a download progress callback.
 type Progress func(downloaded, total int64)
-
-// EnsureLlamafile downloads the runtime if missing.
-func (m *Manager) EnsureLlamafile(ctx context.Context, progress Progress) error {
-	if m.HaveLlamafile() {
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(m.LlamafilePath()), 0o755); err != nil {
-		return err
-	}
-	url := fmt.Sprintf("https://github.com/mozilla-ai/llamafile/releases/download/%s/llamafile-%s",
-		LlamafileVersion, LlamafileVersion)
-	if err := download(ctx, url, m.LlamafilePath(), progress); err != nil {
-		return fmt.Errorf("download llamafile: %w", err)
-	}
-	return os.Chmod(m.LlamafilePath(), 0o755)
-}
 
 // EnsureModel downloads the model if missing.
 func (m *Manager) EnsureModel(ctx context.Context, mi ModelInfo, progress Progress) error {

@@ -294,7 +294,7 @@ jobs:
 
             def caveats
               <<~EOS
-                Run first-run setup to download the local model and start the daemon:
+                Run first-run setup to install the runtime and download the local model:
                   i init
 
                 For zsh users: install the shell hook so prompts containing ? * [ ]

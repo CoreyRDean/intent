@@ -44,20 +44,6 @@ func cmdInit(ctx context.Context, args []string) int {
 	fmt.Printf("  cache dir: %s\n", dirs.Cache)
 	fmt.Println()
 
-	// Daemon prompt — default Yes, per D-004.
-	fmt.Print("Keep intent warm in the background so it never has to load? [Y/n] ")
-	answer := "y"
-	if !autoYes {
-		r := bufio.NewReader(os.Stdin)
-		line, _ := r.ReadString('\n')
-		line = strings.TrimSpace(strings.ToLower(line))
-		if line == "" {
-			line = "y"
-		}
-		answer = line
-	}
-	cfg.DaemonEnabled = answer == "y" || answer == "yes"
-
 	// Shell integration prompt — default Yes. Without it, zsh users
 	// hit "no matches found" the first time they type a prompt with
 	// a literal `?` in it, which is a brutal first impression.
@@ -81,11 +67,7 @@ func cmdInit(ctx context.Context, args []string) int {
 
 	fmt.Println()
 	fmt.Println("Wrote", dirs.ConfigPath())
-	if cfg.DaemonEnabled {
-		fmt.Println("Daemon: enabled. Run `i daemon install` to register it as a launchd/systemd service.")
-	} else {
-		fmt.Println("Daemon: disabled. Each invocation will cold-load the model.")
-	}
+	fmt.Println("Local inference runs llama.cpp's `llama-cli` on demand (no background daemon).")
 
 	if installHook {
 		writeShellHook()
@@ -94,9 +76,9 @@ func cmdInit(ctx context.Context, args []string) int {
 		fmt.Println("            ? * [ ] characters, or run `i shell-init zsh >> ~/.zshrc` later.")
 	}
 
-	// Model pull + daemon start. This is the difference between
-	// "config written, now go figure out three more commands" and
-	// "open a new shell and you're working." Default Yes.
+	// Runtime install + model pull. This is the difference between
+	// "config written, now go figure out more commands" and "open a
+	// new shell and you're working." Default Yes.
 	mgr := intentruntime.New(dirs.Cache)
 	cat := loadCatalog(dirs.State)
 	// Prefer whatever the user already selected in config over the
@@ -106,14 +88,14 @@ func cmdInit(ctx context.Context, args []string) int {
 	if selected == nil {
 		selected = cat.Default()
 	}
-	haveLF := mgr.HaveLlamafile()
+	haveRuntime := mgr.HaveLlamaRuntime()
 	haveModel := selected != nil && mgr.HaveModel(models.ModelFilename(selected))
-	if !haveLF || !haveModel {
+	if !haveRuntime || !haveModel {
 		fmt.Println()
 		if selected != nil {
-			fmt.Printf("Download %s now? (~%d MB) [Y/n] ", selected.ID, selected.SizeMB)
+			fmt.Printf("Install llama.cpp and download %s now? (~%d MB) [Y/n] ", selected.ID, selected.SizeMB)
 		} else {
-			fmt.Printf("Download the default local model now? [Y/n] ")
+			fmt.Printf("Install llama.cpp and the default local model now? [Y/n] ")
 		}
 		pullAnswer := "y"
 		if !autoYes {
@@ -126,11 +108,11 @@ func cmdInit(ctx context.Context, args []string) int {
 			pullAnswer = line
 		}
 		if pullAnswer == "y" || pullAnswer == "yes" {
-			if !haveLF {
-				fmt.Println("downloading runtime...")
-				if err := mgr.EnsureLlamafile(ctx, progressCB("llamafile")); err != nil {
+			if !haveRuntime {
+				fmt.Println("installing llama.cpp via your package manager...")
+				if err := mgr.EnsureLlamaRuntime(ctx, func(s string) { fmt.Println("  " + s) }); err != nil {
 					fmt.Println()
-					errf("init: download runtime: %v", err)
+					errf("init: install runtime: %v", err)
 					fmt.Println("you can retry with `i model pull`.")
 					return 0
 				}
@@ -152,18 +134,8 @@ func cmdInit(ctx context.Context, args []string) int {
 		}
 	} else {
 		fmt.Println()
+		fmt.Println("Runtime:     llama.cpp already installed.")
 		fmt.Println("Model:       already installed.")
-	}
-
-	if cfg.DaemonEnabled {
-		fmt.Println("Starting daemon...")
-		if err := startDaemonAndWait(dirs); err != nil {
-			errf("init: %v", err)
-			fmt.Println("you can retry with `i daemon start` (and inspect logs at",
-				filepath.Join(dirs.State, "logs", "intentd.log")+").")
-		} else {
-			fmt.Println("Daemon:      running.")
-		}
 	}
 
 	fmt.Println()

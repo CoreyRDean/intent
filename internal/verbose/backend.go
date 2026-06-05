@@ -2,6 +2,7 @@ package verbose
 
 import (
 	"context"
+	"io"
 	"time"
 
 	"github.com/CoreyRDean/intent/internal/model"
@@ -39,6 +40,16 @@ func (v *vb) CacheIdentity() string {
 		return inner.CacheIdentity()
 	}
 	return v.inner.Name()
+}
+
+// Close forwards to the wrapped backend if it owns resources (e.g. the
+// llama-server co-process), so callers can defer Close through the
+// verbose decorator. No-op when the inner backend isn't a Closer.
+func (v *vb) Close() error {
+	if c, ok := v.inner.(io.Closer); ok {
+		return c.Close()
+	}
+	return nil
 }
 
 func (v *vb) Complete(ctx context.Context, req model.CompleteRequest) (*model.Response, error) {
