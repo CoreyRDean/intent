@@ -251,6 +251,7 @@ func cmdIntent(ctx context.Context, args []string) int {
 		errf("backend: %v", err)
 		return 3
 	}
+	defer closeBackend(be)
 	printMockFallbackBanner(isFallback)
 
 	// Top-level verbose breadcrumbs. Safe no-op when -v is off.

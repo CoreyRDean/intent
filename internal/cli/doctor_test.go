@@ -55,9 +55,9 @@ func TestResolveModelCheck(t *testing.T) {
 	}
 }
 
-// TestDoctorReportsLlamaCLIRuntime verifies doctor surfaces the local
-// runtime line (llama-cli) rather than a daemon/server status.
-func TestDoctorReportsLlamaCLIRuntime(t *testing.T) {
+// TestDoctorReportsLlamaRuntime verifies doctor surfaces the local
+// llama.cpp runtime line rather than a daemon/server status.
+func TestDoctorReportsLlamaRuntime(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("INTENT_STATE_DIR", t.TempDir())
 	t.Setenv("INTENT_CACHE_DIR", t.TempDir())
@@ -65,7 +65,7 @@ func TestDoctorReportsLlamaCLIRuntime(t *testing.T) {
 	out := captureStdout(func() {
 		_ = cmdDoctor(context.Background(), nil)
 	})
-	if !strings.Contains(out, "llama-cli runtime") {
-		t.Fatalf("doctor output missing llama-cli runtime line: %q", out)
+	if !strings.Contains(out, "llama.cpp runtime") {
+		t.Fatalf("doctor output missing llama.cpp runtime line: %q", out)
 	}
 }

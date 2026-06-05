@@ -50,17 +50,17 @@ func ensureBackendReady(ctx context.Context, dirs state.Dirs, cfg *config.Config
 	if selected == nil {
 		selected = cat.Default()
 	}
-	haveCLI := rt.HaveLlamaCLI()
+	haveRuntime := rt.HaveLlamaRuntime()
 	haveModel := selected != nil && rt.HaveModel(models.ModelFilename(selected))
-	if haveCLI && haveModel {
+	if haveRuntime && haveModel {
 		return true
 	}
 
 	interactive := tui.IsTTY(os.Stdin) && tui.IsTTY(os.Stderr)
 	if !interactive {
 		fmt.Fprintln(os.Stderr, "intent: local model isn't ready yet.")
-		if !haveCLI {
-			fmt.Fprintln(os.Stderr, "  missing runtime: llama-cli (llama.cpp)")
+		if !haveRuntime {
+			fmt.Fprintln(os.Stderr, "  missing runtime: llama.cpp (llama-server)")
 		}
 		if !haveModel && selected != nil {
 			fmt.Fprintf(os.Stderr, "  missing model:   %s (~%d MB)\n", selected.ID, selected.SizeMB)
@@ -70,8 +70,8 @@ func ensureBackendReady(ctx context.Context, dirs state.Dirs, cfg *config.Config
 	}
 
 	fmt.Fprintln(os.Stderr, "intent: the local model isn't ready yet.")
-	if !haveCLI {
-		fmt.Fprintln(os.Stderr, "  missing runtime: llama-cli (llama.cpp)")
+	if !haveRuntime {
+		fmt.Fprintln(os.Stderr, "  missing runtime: llama.cpp (llama-server)")
 	}
 	if !haveModel && selected != nil {
 		fmt.Fprintf(os.Stderr, "  missing model:   %s (~%d MB)\n", selected.ID, selected.SizeMB)
@@ -81,9 +81,9 @@ func ensureBackendReady(ctx context.Context, dirs state.Dirs, cfg *config.Config
 		return false
 	}
 
-	if !haveCLI {
-		fmt.Fprintln(os.Stderr, "installing llama-cli...")
-		if err := rt.EnsureLlamaCLI(ctx, func(s string) { fmt.Fprintln(os.Stderr, "  "+s) }); err != nil {
+	if !haveRuntime {
+		fmt.Fprintln(os.Stderr, "installing llama.cpp...")
+		if err := rt.EnsureLlamaRuntime(ctx, func(s string) { fmt.Fprintln(os.Stderr, "  "+s) }); err != nil {
 			errf("runtime: %v", err)
 			return false
 		}
@@ -99,8 +99,8 @@ func ensureBackendReady(ctx context.Context, dirs state.Dirs, cfg *config.Config
 		fmt.Fprintln(os.Stderr)
 	}
 
-	if !rt.HaveLlamaCLI() {
-		fmt.Fprintln(os.Stderr, "intent: llama-cli still not available; falling back to mock.")
+	if !rt.HaveLlamaRuntime() {
+		fmt.Fprintln(os.Stderr, "intent: llama.cpp still not available; falling back to mock.")
 		return false
 	}
 	return true

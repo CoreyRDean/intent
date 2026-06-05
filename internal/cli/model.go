@@ -369,11 +369,11 @@ func modelPull(ctx context.Context, dirs state.Dirs, cfg *config.Config, args []
 	}
 
 	rt := intentruntime.New(dirs.Cache)
-	if !rt.HaveLlamaCLI() {
-		fmt.Fprintln(os.Stderr, "installing llama-cli via your package manager...")
-		if err := rt.EnsureLlamaCLI(ctx, func(s string) { fmt.Fprintln(os.Stderr, "  "+s) }); err != nil {
+	if !rt.HaveLlamaRuntime() {
+		fmt.Fprintln(os.Stderr, "installing llama.cpp via your package manager...")
+		if err := rt.EnsureLlamaRuntime(ctx, func(s string) { fmt.Fprintln(os.Stderr, "  "+s) }); err != nil {
 			fmt.Fprintln(os.Stderr)
-			errf("llama-cli: %v", err)
+			errf("llama.cpp: %v", err)
 			return 3
 		}
 		fmt.Fprintln(os.Stderr)

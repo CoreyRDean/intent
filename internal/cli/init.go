@@ -88,14 +88,14 @@ func cmdInit(ctx context.Context, args []string) int {
 	if selected == nil {
 		selected = cat.Default()
 	}
-	haveCLI := mgr.HaveLlamaCLI()
+	haveRuntime := mgr.HaveLlamaRuntime()
 	haveModel := selected != nil && mgr.HaveModel(models.ModelFilename(selected))
-	if !haveCLI || !haveModel {
+	if !haveRuntime || !haveModel {
 		fmt.Println()
 		if selected != nil {
-			fmt.Printf("Install llama-cli and download %s now? (~%d MB) [Y/n] ", selected.ID, selected.SizeMB)
+			fmt.Printf("Install llama.cpp and download %s now? (~%d MB) [Y/n] ", selected.ID, selected.SizeMB)
 		} else {
-			fmt.Printf("Install llama-cli and the default local model now? [Y/n] ")
+			fmt.Printf("Install llama.cpp and the default local model now? [Y/n] ")
 		}
 		pullAnswer := "y"
 		if !autoYes {
@@ -108,9 +108,9 @@ func cmdInit(ctx context.Context, args []string) int {
 			pullAnswer = line
 		}
 		if pullAnswer == "y" || pullAnswer == "yes" {
-			if !haveCLI {
-				fmt.Println("installing llama-cli via your package manager...")
-				if err := mgr.EnsureLlamaCLI(ctx, func(s string) { fmt.Println("  " + s) }); err != nil {
+			if !haveRuntime {
+				fmt.Println("installing llama.cpp via your package manager...")
+				if err := mgr.EnsureLlamaRuntime(ctx, func(s string) { fmt.Println("  " + s) }); err != nil {
 					fmt.Println()
 					errf("init: install runtime: %v", err)
 					fmt.Println("you can retry with `i model pull`.")
@@ -134,7 +134,7 @@ func cmdInit(ctx context.Context, args []string) int {
 		}
 	} else {
 		fmt.Println()
-		fmt.Println("Runtime:     llama-cli already installed.")
+		fmt.Println("Runtime:     llama.cpp already installed.")
 		fmt.Println("Model:       already installed.")
 	}
 

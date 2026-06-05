@@ -10,21 +10,33 @@ import (
 	"strings"
 )
 
-// LlamaCLIBinary is the executable name we look for and install. It is
-// the one-shot inference frontend from llama.cpp.
-const LlamaCLIBinary = "llama-cli"
+// llama.cpp ships several frontends; intent uses two:
+//
+//   - llama-server: a request-scoped child process that holds the model
+//     warm for the duration of one `intent` invocation and speaks the
+//     OpenAI-compatible HTTP API (native multi-turn messages + grammar).
+//     This is the preferred local backend.
+//   - llama-cli: a one-shot fallback used when llama-server isn't present.
+//
+// Both come from the same package (`brew install llama.cpp`), so the
+// installer ensures the package and the resolvers find whichever binaries
+// landed on PATH (or in a known Homebrew prefix).
+const (
+	LlamaServerBinary = "llama-server"
+	LlamaCLIBinary    = "llama-cli"
+)
 
-// llamaCLICandidates are well-known absolute locations to check when
-// llama-cli isn't on PATH — chiefly the Homebrew prefixes on macOS and
-// Linux, where `brew install llama.cpp` drops the binary.
-func llamaCLICandidates() []string {
+// binaryCandidates lists well-known absolute locations to check when a
+// llama.cpp binary isn't on PATH — chiefly the Homebrew prefixes on macOS
+// and Linux, where `brew install llama.cpp` drops the binaries.
+func binaryCandidates(bin string) []string {
 	paths := []string{
-		"/opt/homebrew/bin/" + LlamaCLIBinary,              // Apple Silicon brew
-		"/usr/local/bin/" + LlamaCLIBinary,                 // Intel mac / manual
-		"/home/linuxbrew/.linuxbrew/bin/" + LlamaCLIBinary, // shared linuxbrew
+		"/opt/homebrew/bin/" + bin,              // Apple Silicon brew
+		"/usr/local/bin/" + bin,                 // Intel mac / manual
+		"/home/linuxbrew/.linuxbrew/bin/" + bin, // shared linuxbrew
 	}
 	if home := os.Getenv("HOME"); home != "" {
-		paths = append(paths, filepath.Join(home, ".linuxbrew", "bin", LlamaCLIBinary))
+		paths = append(paths, filepath.Join(home, ".linuxbrew", "bin", bin))
 	}
 	return paths
 }
@@ -38,33 +50,51 @@ func isExecutable(path string) bool {
 	return !info.IsDir() && info.Mode()&0o111 != 0
 }
 
-// LlamaCLIPath resolves the llama-cli binary: PATH first, then known
+// resolveBinary returns a usable path for bin: PATH first, then known
 // install locations. Falls back to the bare name so callers still get a
-// value to hand exec (which will re-resolve via PATH) when nothing is
-// found yet.
-func (m *Manager) LlamaCLIPath() string {
-	if p, err := exec.LookPath(LlamaCLIBinary); err == nil {
+// value to hand exec (which re-resolves via PATH) when nothing is found.
+func resolveBinary(bin string) string {
+	if p, err := exec.LookPath(bin); err == nil {
 		return p
 	}
-	for _, p := range llamaCLICandidates() {
+	for _, p := range binaryCandidates(bin) {
 		if isExecutable(p) {
 			return p
 		}
 	}
-	return LlamaCLIBinary
+	return bin
 }
 
-// HaveLlamaCLI reports whether a usable llama-cli is installed.
-func (m *Manager) HaveLlamaCLI() bool {
-	if _, err := exec.LookPath(LlamaCLIBinary); err == nil {
+// haveBinary reports whether bin resolves to something runnable.
+func haveBinary(bin string) bool {
+	if _, err := exec.LookPath(bin); err == nil {
 		return true
 	}
-	for _, p := range llamaCLICandidates() {
+	for _, p := range binaryCandidates(bin) {
 		if isExecutable(p) {
 			return true
 		}
 	}
 	return false
+}
+
+// LlamaServerPath resolves the llama-server binary.
+func (m *Manager) LlamaServerPath() string { return resolveBinary(LlamaServerBinary) }
+
+// HaveLlamaServer reports whether llama-server is installed.
+func (m *Manager) HaveLlamaServer() bool { return haveBinary(LlamaServerBinary) }
+
+// LlamaCLIPath resolves the llama-cli binary.
+func (m *Manager) LlamaCLIPath() string { return resolveBinary(LlamaCLIBinary) }
+
+// HaveLlamaCLI reports whether llama-cli is installed.
+func (m *Manager) HaveLlamaCLI() bool { return haveBinary(LlamaCLIBinary) }
+
+// HaveLlamaRuntime reports whether a usable llama.cpp frontend is present.
+// Either binary is enough to run local inference (server preferred, cli
+// as a one-shot fallback).
+func (m *Manager) HaveLlamaRuntime() bool {
+	return m.HaveLlamaServer() || m.HaveLlamaCLI()
 }
 
 // pkgManager describes how to install llama.cpp via one system package
@@ -78,10 +108,11 @@ type pkgManager struct {
 	needsSudo bool
 }
 
-// llamaCLIManagers is the ordered preference list. Homebrew is first
-// because it ships an official, up-to-date `llama.cpp` formula on both
-// macOS and Linux; the native managers are best-effort fallbacks.
-func llamaCLIManagers() []pkgManager {
+// llamaManagers is the ordered preference list. Homebrew is first because
+// it ships an official, up-to-date `llama.cpp` formula (with both
+// llama-server and llama-cli) on macOS and Linux; the native managers are
+// best-effort fallbacks.
+func llamaManagers() []pkgManager {
 	managers := []pkgManager{
 		{name: "Homebrew", cmd: "brew", args: []string{"install", "llama.cpp"}},
 	}
@@ -96,12 +127,13 @@ func llamaCLIManagers() []pkgManager {
 	return managers
 }
 
-// EnsureLlamaCLI installs llama-cli via the system package manager if it
-// isn't already available. log, if non-nil, receives human-readable
-// progress lines. It returns a clear, actionable error when no supported
-// package manager is found or the install fails.
-func (m *Manager) EnsureLlamaCLI(ctx context.Context, log func(string)) error {
-	if m.HaveLlamaCLI() {
+// EnsureLlamaRuntime installs llama.cpp via the system package manager if
+// neither llama-server nor llama-cli is already available. log, if
+// non-nil, receives human-readable progress lines. It returns a clear,
+// actionable error when no supported package manager is found or the
+// install fails.
+func (m *Manager) EnsureLlamaRuntime(ctx context.Context, log func(string)) error {
+	if m.HaveLlamaRuntime() {
 		return nil
 	}
 	logf := func(format string, a ...any) {
@@ -110,17 +142,16 @@ func (m *Manager) EnsureLlamaCLI(ctx context.Context, log func(string)) error {
 		}
 	}
 
-	managers := llamaCLIManagers()
 	var available []pkgManager
-	for _, pm := range managers {
+	for _, pm := range llamaManagers() {
 		if _, err := exec.LookPath(pm.cmd); err == nil {
 			available = append(available, pm)
 		}
 	}
 	if len(available) == 0 {
-		return fmt.Errorf("no supported package manager found to install %s.\n"+
-			"  Install Homebrew (https://brew.sh) and run `brew install llama.cpp`,\n"+
-			"  or install llama.cpp from https://github.com/ggml-org/llama.cpp", LlamaCLIBinary)
+		return fmt.Errorf("no supported package manager found to install llama.cpp.\n" +
+			"  Install Homebrew (https://brew.sh) and run `brew install llama.cpp`,\n" +
+			"  or install llama.cpp from https://github.com/ggml-org/llama.cpp")
 	}
 
 	var lastErr error
@@ -132,7 +163,7 @@ func (m *Manager) EnsureLlamaCLI(ctx context.Context, log func(string)) error {
 				name = "sudo"
 			}
 		}
-		logf("installing %s via %s (%s %s)...", LlamaCLIBinary, pm.name, name, strings.Join(args, " "))
+		logf("installing llama.cpp via %s (%s %s)...", pm.name, name, strings.Join(args, " "))
 		cmd := exec.CommandContext(ctx, name, args...)
 		cmd.Stdout = os.Stderr
 		cmd.Stderr = os.Stderr
@@ -141,12 +172,12 @@ func (m *Manager) EnsureLlamaCLI(ctx context.Context, log func(string)) error {
 			logf("  %s failed: %v", pm.name, err)
 			continue
 		}
-		if m.HaveLlamaCLI() {
-			logf("%s installed.", LlamaCLIBinary)
+		if m.HaveLlamaRuntime() {
+			logf("llama.cpp installed.")
 			return nil
 		}
-		lastErr = fmt.Errorf("%s reported success but %s still not found", pm.name, LlamaCLIBinary)
+		lastErr = fmt.Errorf("%s reported success but no llama.cpp binary was found", pm.name)
 	}
-	return fmt.Errorf("could not install %s automatically: %w.\n"+
-		"  Try `brew install llama.cpp` or build from https://github.com/ggml-org/llama.cpp", LlamaCLIBinary, lastErr)
+	return fmt.Errorf("could not install llama.cpp automatically: %w.\n"+
+		"  Try `brew install llama.cpp` or build from https://github.com/ggml-org/llama.cpp", lastErr)
 }

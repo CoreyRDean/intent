@@ -3,12 +3,14 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/CoreyRDean/intent/internal/config"
 	"github.com/CoreyRDean/intent/internal/model"
 	"github.com/CoreyRDean/intent/internal/model/llamacli"
 	"github.com/CoreyRDean/intent/internal/model/llamafile"
+	"github.com/CoreyRDean/intent/internal/model/llamaserver"
 	"github.com/CoreyRDean/intent/internal/model/mock"
 	intentruntime "github.com/CoreyRDean/intent/internal/runtime"
 	"github.com/CoreyRDean/intent/internal/state"
@@ -33,32 +35,47 @@ func buildBackend(name string, cfg *config.Config, modelOverride string) (model.
 	case "mock":
 		return mock.New(), false, nil
 	case "llama-cli", "llamafile-local":
-		// Local inference runs llama.cpp's `llama-cli` one-shot. If the
-		// binary or the selected model isn't installed yet, fall back to
-		// the mock backend so `i hello` doesn't hard-fail for a brand-new
-		// install — the mock returns an honest "not installed yet"
-		// response, and ensureBackendReady / `i doctor` guide the fix.
+		// Local inference runs llama.cpp. Preferred: a request-scoped
+		// `llama-server` child held warm for the whole invocation —
+		// native multi-turn messages (no flattening) and no per-step
+		// model reload across the tool-call loop. Fallback: one-shot
+		// `llama-cli` when the server binary isn't present. If neither
+		// the runtime nor the model is installed, fall back to the mock
+		// so `i hello` doesn't hard-fail for a brand-new install —
+		// ensureBackendReady / `i doctor` guide the fix.
 		// ("llamafile-local" is kept as a back-compat alias for configs
-		// written before the switch to llama-cli.)
+		// written before the switch to llama.cpp.)
 		dirs, err := state.Resolve()
 		if err != nil {
 			return nil, false, err
 		}
 		rt := intentruntime.New(dirs.Cache)
 		modelPath := rt.ModelPath(selectedModelFile(dirs.State, cfg))
-		if !rt.HaveLlamaCLI() || !fileExists(modelPath) {
+		if !fileExists(modelPath) {
 			return mock.New(), true, nil
 		}
-		b := llamacli.New(rt.LlamaCLIPath(), modelPath)
+		tag := cfg.Model
 		if modelOverride != "" {
-			b.ModelTag = modelOverride
-		} else {
-			b.ModelTag = cfg.Model
+			tag = modelOverride
 		}
-		if m := loadCatalog(dirs.State).Get(cfg.Model); m != nil && m.ContextTokens > 0 {
-			b.ContextSize = m.ContextTokens
+		ctxTokens := 0
+		if m := loadCatalog(dirs.State).Get(cfg.Model); m != nil {
+			ctxTokens = m.ContextTokens
 		}
-		return b, false, nil
+		switch {
+		case rt.HaveLlamaServer():
+			b := llamaserver.New(rt.LlamaServerPath(), modelPath)
+			b.ModelTag = tag
+			b.ContextSize = ctxTokens
+			return b, false, nil
+		case rt.HaveLlamaCLI():
+			b := llamacli.New(rt.LlamaCLIPath(), modelPath)
+			b.ModelTag = tag
+			b.ContextSize = ctxTokens
+			return b, false, nil
+		default:
+			return mock.New(), true, nil
+		}
 	case "llamafile-network":
 		ep := os.Getenv("INTENT_LLAMAFILE_ENDPOINT")
 		if ep == "" {
@@ -130,6 +147,11 @@ func buildBackendCtx(ctx context.Context, name string, cfg *config.Config, model
 			l.KV("model_path", b.ModelPath)
 			l.KV("model_tag", b.ModelTag)
 		}
+		if b, ok := be.(*llamaserver.Backend); ok {
+			l.KV("binary", b.BinaryPath)
+			l.KV("model_path", b.ModelPath)
+			l.KV("model_tag", b.ModelTag)
+		}
 		be = verbose.Backend(l, be)
 	}
 	return be, fb, nil
@@ -169,4 +191,14 @@ func isMockBackend(b model.Backend) bool {
 func fileExists(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
+}
+
+// closeBackend tears down any resources a backend holds — notably the
+// llama-server co-process, which must be killed when the invocation ends.
+// Safe to defer on every backend; a no-op for stateless ones. The verbose
+// wrapper forwards Close to its inner backend.
+func closeBackend(be model.Backend) {
+	if c, ok := be.(io.Closer); ok {
+		_ = c.Close()
+	}
 }

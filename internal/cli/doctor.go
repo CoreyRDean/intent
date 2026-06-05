@@ -43,11 +43,14 @@ func cmdDoctor(_ context.Context, _ []string) int {
 		}
 
 		rt := intentruntime.New(dirs.Cache)
-		cliStatus := "missing — run `i model pull` to install via your package manager"
-		if rt.HaveLlamaCLI() {
-			cliStatus = "found at " + rt.LlamaCLIPath()
+		runtimeStatus := "missing — run `i model pull` to install via your package manager"
+		switch {
+		case rt.HaveLlamaServer():
+			runtimeStatus = "found at " + rt.LlamaServerPath()
+		case rt.HaveLlamaCLI():
+			runtimeStatus = "llama-server missing; using one-shot fallback at " + rt.LlamaCLIPath()
 		}
-		check("llama-cli runtime", cliStatus, rt.HaveLlamaCLI())
+		check("llama.cpp runtime", runtimeStatus, rt.HaveLlamaRuntime())
 
 		modelFile, modelStatus := resolveModelCheck(cfg)
 		check("model", fmt.Sprintf("%s — %s", modelStatus, rt.ModelPath(modelFile)), rt.HaveModel(modelFile))

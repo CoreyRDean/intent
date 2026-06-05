@@ -53,6 +53,7 @@ func cmdReport(ctx context.Context, args []string) int {
 		errf("report: %v", err)
 		return 3
 	}
+	defer closeBackend(be)
 	if isMockBackend(be) {
 		errf("i report requires a real backend — run 'i doctor' to diagnose")
 		return 3
